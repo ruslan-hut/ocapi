@@ -114,6 +114,8 @@ func New(conf *config.Config, log *slog.Logger, handler Handler) (*Server, error
 				r.Post("/", customer.Update(log, handler))
 				r.Post("/special/sync", customer.SyncSpecial(log, handler))
 				r.Post("/special/delete/clients", customer.DeleteSpecial(log, handler))
+				r.Get("/duplicates", customer.Duplicates(log, handler))
+				r.Post("/merge", customer.Merge(log, handler))
 			})
 			v1.Route("/customers", func(r chi.Router) {
 				r.Get("/", customer.List(log, handler))

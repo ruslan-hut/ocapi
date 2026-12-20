@@ -526,6 +526,75 @@ Use the `custom_fields` array to update additional product columns that are not 
   }
   ```
 
+#### List Customer Duplicates
+- Endpoint: `/api/v1/customer/duplicates`
+- Method: `GET`
+- Description: Returns telephones shared by more than one customer account. Telephones are compared by their last 9 digits (non-digits ignored), so `+380671234567`, `0671234567` and `(067) 123-45-67` are one telephone; telephones with fewer than 9 digits are skipped. `telephone` in the response is that 9-digit key. For each account: `orders` — number of placed orders (`order_status_id > 0`), `last_order` — date of the latest one in shop time (`YYYY-MM-DD HH:MM:SS`, empty if none). Already merged telephones stay in the list, with the duplicates at `status` 0.
+- Response:
+  ```json
+  {
+    "data": [
+      {
+        "telephone": "671234567",
+        "customers": [
+          {
+            "customer_id": 1042,
+            "customer_group_id": 3,
+            "status": 1,
+            "telephone": "+380671234567",
+            "email": "anna@example.com",
+            "firstname": "Anna",
+            "lastname": "Koval",
+            "orders": 4,
+            "last_order": "2026-12-01 10:15:00"
+          }
+        ]
+      }
+    ],
+    "success": true,
+    "status_message": "Success",
+    "timestamp": "2026-12-20T11:22:39Z"
+  }
+  ```
+
+#### Merge Customer Accounts
+- Endpoint: `/api/v1/customer/merge`
+- Method: `POST`
+- Description: For every telephone in `data` merges all accounts with this telephone (same 9-digit key as above) into the main account. The main account is `customer_id` when it is given and has this telephone; otherwise the account with the latest placed order, then an active account, then the latest login (`customer_ip`), then the highest `customer_id`. Rows of the other accounts in `order`, `address`, `customer_reward`, `customer_transaction`, `customer_wishlist`, `customer_history`, `return`, `coupon_history`, `review` and `customer_product_special` move to the main account; wishlist items and personal prices of products the main account already has (or got from a better ranked duplicate) are dropped instead; tables missing in the shop are skipped. If the main account has no valid default address, it gets the default address of the best ranked duplicate or its newest address. `customer_group_id` must exist in `customer_group`, otherwise the telephone gets an error and nothing changes. The main account gets `customer_group_id` and `status` 1 (also when it is the only account of the telephone), the duplicates `status` 0; nothing is deleted. Each telephone is one transaction; an error of one telephone is reported in its result and the rest of the batch is processed. Repeating a merge changes nothing.
+- With `"dry_run": true` nothing is written: `moved` counts the rows that would move, and `kept` counts rows of the duplicates in other tables with a `customer_id` column that the merge leaves in place.
+- Request Body:
+  ```json
+  {
+    "data": [
+      { "telephone": "+380671234567", "customer_id": 1042, "customer_group_id": 5 },
+      { "telephone": "0501112233", "customer_group_id": 2 }
+    ],
+    "dry_run": false
+  }
+  ```
+- Response (`moved` and `kept` are omitted when empty; `customer_id` is the main account):
+  ```json
+  {
+    "data": [
+      {
+        "telephone": "671234567",
+        "customer_id": 1042,
+        "customer_group_id": 5,
+        "disabled": [877, 1301],
+        "moved": { "order": 3, "address": 2 }
+      },
+      {
+        "telephone": "501112233",
+        "disabled": [],
+        "error": "no customer with this telephone"
+      }
+    ],
+    "success": true,
+    "status_message": "Success",
+    "timestamp": "2026-12-20T11:22:39Z"
+  }
+  ```
+
 #### Sync Customer Personal Prices
 - **Endpoint:** `/api/v1/customer/special/sync`
 - **Method:** `POST`

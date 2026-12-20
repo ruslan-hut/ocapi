@@ -17,6 +17,8 @@ type Core interface {
 	CustomerList(limit, offset int) ([]*entity.CustomerInfo, error)
 	SyncCustomerSpecials(specials []*entity.CustomerSpecial) (*entity.SyncResult, error)
 	DeleteCustomerSpecials(customerIds []int64) (*entity.SyncResult, error)
+	CustomerDuplicates() ([]*entity.CustomerDuplicate, error)
+	MergeCustomers(items []*entity.CustomerMerge, dryRun bool) ([]*entity.CustomerMergeResult, error)
 }
 
 func Update(log *slog.Logger, handler Core) http.HandlerFunc {

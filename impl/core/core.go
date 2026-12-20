@@ -43,6 +43,8 @@ type Repository interface {
 
 	UpdateCustomerGroup(customerId int64, groupId int) error
 	CustomersList(limit, offset int) ([]*entity.CustomerInfo, error)
+	CustomerDuplicates() ([]*entity.CustomerDuplicate, error)
+	MergeCustomers(items []*entity.CustomerMerge, dryRun bool) ([]*entity.CustomerMergeResult, error)
 
 	ReadTable(table, filter string, limit int, plain bool) (interface{}, error)
 	Stats() string

@@ -47,3 +47,28 @@ func (c *Core) CustomerList(limit, offset int) ([]*entity.CustomerInfo, error) {
 
 	return c.repo.CustomersList(limit, offset)
 }
+
+// CustomerDuplicates returns the telephones shared by several customer accounts.
+func (c *Core) CustomerDuplicates() ([]*entity.CustomerDuplicate, error) {
+	if c.repo == nil {
+		return nil, fmt.Errorf("repository not set")
+	}
+	return c.repo.CustomerDuplicates()
+}
+
+// MergeCustomers merges the accounts of every telephone in the batch into its main account.
+func (c *Core) MergeCustomers(items []*entity.CustomerMerge, dryRun bool) ([]*entity.CustomerMergeResult, error) {
+	if c.repo == nil {
+		return nil, fmt.Errorf("repository not set")
+	}
+	results, err := c.repo.MergeCustomers(items, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	for _, res := range results {
+		if res.Error != "" {
+			c.log.Warn("customer merge", slog.String("telephone", res.Telephone), slog.String("error", res.Error))
+		}
+	}
+	return results, nil
+}
