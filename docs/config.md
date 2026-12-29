@@ -39,6 +39,10 @@ order_payment:
   currency_field: ""            # column with the ISO currency code of the amount
   time_field: payment_time      # DATETIME column: when the status was reached
   time_location: UTC            # IANA zone of time_field values (default UTC)
+## Withdrawn orders (optional)
+order_status:
+  withdrawal: 29                # order_status_id set when the customer withdraws
+  after_withdrawal: [7]         # order_status_id values a withdrawn order may still move to
 ## Product settings
 product:
   custom_fields:         # Additional allowed custom field names (beyond defaults)
@@ -78,3 +82,14 @@ can expose them without depending on any particular integration.
   with an error in the log; the service still starts.
 - `amount` is returned in major units (`amount_minor_units: true` divides by 100).
 - Times are read as wall clock of `time_location` and returned in RFC 3339.
+
+### Withdrawn Orders
+When the customer withdraws from the contract, the shop puts the order into a separate
+status. The `order_status` block keeps `POST /api/v1/order` from overwriting it.
+
+- An order in `withdrawal` only moves to a status listed in `after_withdrawal`. Any other
+  status leaves the order, its `date_modified` and `order_history` untouched; the response is
+  still a success, the rest of the batch is processed, and the log gets a warning.
+- An empty `after_withdrawal` means the status can only be changed in the shop itself.
+- No block (or `withdrawal: 0`): any status is written.
+- Status ids differ between shops: set the block per instance, never copy it.

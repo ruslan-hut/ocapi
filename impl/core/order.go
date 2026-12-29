@@ -62,5 +62,15 @@ func (c *Core) OrderSetStatus(id int64, status int, comment string) error {
 	if c.repo == nil {
 		return fmt.Errorf("repository not initialized")
 	}
-	return c.repo.UpdateOrderStatus(id, status, comment)
+	withdrawn, err := c.repo.UpdateOrderStatus(id, status, comment)
+	if err != nil {
+		return err
+	}
+	if withdrawn {
+		c.log.Warn("order status not changed: customer has withdrawn from the order",
+			slog.Int64("order_id", id),
+			slog.Int("order_status_id", status),
+		)
+	}
+	return nil
 }

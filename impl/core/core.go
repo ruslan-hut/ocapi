@@ -36,7 +36,7 @@ type Repository interface {
 	OrderSearchStatus(statusId int64, from time.Time) ([]int64, error)
 	OrderProducts(orderId int64) ([]*entity.ProductOrder, error)
 	OrderTotals(orderId int64) ([]*entity.OrderTotal, error)
-	UpdateOrderStatus(orderId int64, statusId int, comment string) error
+	UpdateOrderStatus(orderId int64, statusId int, comment string) (withdrawn bool, err error)
 	OrderPayment(orderId int64) (*entity.OrderPayment, error)
 	OrderPayments(from time.Time, afterId int64, statuses []string, limit int) ([]*entity.OrderPayment, error)
 	PaymentsListEnabled() bool

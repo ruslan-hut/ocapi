@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"ocapi/entity"
 	"ocapi/internal/config"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ type MySql struct {
 	mu           sync.Mutex
 	customFields map[string]bool // allowed custom field names for products
 	payment      *orderPayment   // nil unless order_payment is configured and valid
+	orderStatus  config.OrderStatus
 }
 
 // NewSQLClient creates a new MySQL client, establishes the connection, configures the pool,
@@ -76,6 +78,7 @@ func NewSQLClient(conf *config.Config) (*MySql, error) {
 		structure:    make(map[string]map[string]Column),
 		statements:   make(map[string]*sql.Stmt),
 		customFields: customFields,
+		orderStatus:  conf.OrderStatus,
 	}
 
 	if err = sdb.addColumnIfNotExists("product", "batch_uid", "VARCHAR(64) NOT NULL"); err != nil {
@@ -1726,10 +1729,19 @@ func (s *MySql) OrderTotals(orderId int64) ([]*entity.OrderTotal, error) {
 // when the status actually changes. A repeated call with the current status is a no-op:
 // it neither touches date_modified (which made 1C reload the order and send the status
 // again) nor adds a history row (1.14M duplicates in oc_order_history, 2026).
-func (s *MySql) UpdateOrderStatus(orderId int64, statusId int, comment string) error {
+//
+// An order in the configured withdrawal status only moves to the allowed statuses; any
+// other status changes nothing and is reported as withdrawn = true. The condition is part
+// of the UPDATE: the customer may withdraw at any moment, a check before it would race.
+func (s *MySql) UpdateOrderStatus(orderId int64, statusId int, comment string) (withdrawn bool, err error) {
+	protected := statusId
+	if w := s.orderStatus.Withdrawal; w > 0 && !slices.Contains(s.orderStatus.AfterWithdrawal, statusId) {
+		protected = w
+	}
+
 	stmt, err := s.stmtUpdateOrderStatus()
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	res, err := stmt.Exec(
@@ -1737,14 +1749,15 @@ func (s *MySql) UpdateOrderStatus(orderId int64, statusId int, comment string) e
 		time.Now(),
 		orderId,
 		statusId,
+		protected,
 	)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if rows > 0 {
 		// add order history record
@@ -1757,11 +1770,26 @@ func (s *MySql) UpdateOrderStatus(orderId int64, statusId int, comment string) e
 		}
 		_, err = s.insert("order_history", rec)
 		if err != nil {
-			return fmt.Errorf("insert order history: %w", err)
+			return false, fmt.Errorf("insert order history: %w", err)
 		}
+		return false, nil
+	}
+	if protected == statusId {
+		return false, nil
 	}
 
-	return nil
+	// nothing written: tell a withdrawn order from a repeated status or an unknown order
+	var current int
+	err = s.db.QueryRow(
+		fmt.Sprintf("SELECT order_status_id FROM %sorder WHERE order_id = ?", s.prefix), orderId,
+	).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read order status: %w", err)
+	}
+	return current == protected, nil
 }
 
 // UpdateCurrencyValue sets the exchange rate value for the given currency code.

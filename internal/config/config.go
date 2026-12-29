@@ -38,7 +38,10 @@ type Config struct {
 	// columns of the order table. OpenCart has no such columns, so the whole block is
 	// optional and every column name is configurable; see docs/config.md.
 	OrderPayment OrderPayment `yaml:"order_payment"`
-	Telegram     struct {
+	// OrderStatus protects orders the customer has withdrawn from. Status ids differ
+	// between shops, so the block is optional; see docs/config.md.
+	OrderStatus OrderStatus `yaml:"order_status"`
+	Telegram    struct {
 		Enabled bool   `yaml:"enabled" env-default:"false"`
 		ApiKey  string `yaml:"api_key" env-default:""`
 	} `yaml:"telegram"`
@@ -59,6 +62,13 @@ func MustLoad(path string) *Config {
 		}
 	})
 	return instance
+}
+
+// OrderStatus names the status of a withdrawn order and the statuses it may move to.
+// Withdrawal 0 disables the protection.
+type OrderStatus struct {
+	Withdrawal      int   `yaml:"withdrawal" env-default:"0"` // order_status_id set when the customer withdraws
+	AfterWithdrawal []int `yaml:"after_withdrawal"`           // order_status_id values allowed after it
 }
 
 // OrderPayment names the order-table columns holding payment data. An empty name means

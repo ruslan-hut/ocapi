@@ -481,7 +481,7 @@ Use the `custom_fields` array to update additional product columns that are not 
 #### Change Order Status
 - Endpoint: `/api/v1/order`
 - Method: `POST`
-- Description: Sets a new status and optional comment for one or more orders.
+- Description: Sets a new status and optional comment for one or more orders. An order the customer has withdrawn from may keep its status, see `order_status` in [config.md](config.md); the response is still a success.
 - Request Body:
   ```json
   {

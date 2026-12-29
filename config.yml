@@ -23,6 +23,10 @@ images:
 ## OpenCart file cache
 cache:
   path: ""               # DIR_CACHE of the site (system/storage/cache/); empty disables cache clearing
+## Withdrawn orders (optional)
+order_status:
+  withdrawal: 0          # order_status_id set when the customer withdraws; 0 disables the protection
+  after_withdrawal: []   # order_status_id values a withdrawn order may still move to
 ## Telegram bot configuration
 telegram:
   enabled: false

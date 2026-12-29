@@ -33,3 +33,7 @@ order_payment:
   amount_minor_units: true
   time_field: wf_payment_time
   time_location: UTC
+# customer withdrawal from the contract, darkbyrior.com status ids
+order_status:
+  withdrawal: 29
+  after_withdrawal: [7]
