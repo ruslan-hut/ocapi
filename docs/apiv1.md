@@ -167,6 +167,73 @@ Use the `custom_fields` array to update additional product columns that are not 
   ```
   The legacy endpoint `/api/v1/product/special` (upsert of a single row per product × group) is kept until the accounting system switches to sync.
 
+#### Sync Product Discount Limits
+- **Endpoint:** `/api/v1/product/discount-limit/sync`
+- **Method:** `POST`
+- **Description:** Sets the maximum total discount of the listed products in percent of the regular price (`product.discount_limit`). Products not listed are not changed. Unknown `product_uid` values are skipped, logged and reported; the rest of the request is written. When a limit changes, the OpenCart file cache of product blocks is cleared (`cache.path` in config).
+- **Request Body:**
+  ```json
+  {
+    "data": [
+      {"product_uid": "28ac4a2c-6f4c-11ef-b7f7-00155d018000", "limit": "5.00"},
+      {"product_uid": "02bc1ea8-70d3-11ef-b7f7-00155d018000", "limit": null}
+    ]
+  }
+  ```
+  `limit` is a string from `"0"` to `"100"` with up to 2 decimals, or `null`: `null` means no limit, `"0"` means order thresholds and coupons give the product nothing. A missing `limit` or an invalid value is `400` and nothing is written. If a product is repeated, its last row is used.
+- **Response:** `written` is the number of products whose limit has changed (0 when the same request is repeated).
+  ```json
+  {
+    "data": {
+      "written": 2,
+      "deleted": 0,
+      "skipped_products": [],
+      "skipped_customers": []
+    },
+    "success": true,
+    "status_message": "Success",
+    "timestamp": "2026-12-29T12:09:32Z"
+  }
+  ```
+
+### Order Discounts
+
+#### Sync Order Sum Thresholds
+- **Endpoint:** `/api/v1/discount/order/sync`
+- **Method:** `POST`
+- **Description:** Full replacement of the order sum discount thresholds in the site settings (`setting`, `code = total_discount`, `store_id = 0`). Only rules with program `summ_current_order` and type `precent` (the site's spelling) are replaced; `accumulation` and `fixed_summ` rules and all other settings are kept.
+- **Request Body:**
+  ```json
+  {
+    "data": [
+      {"group": "all", "percent": "3.00", "from_sum": "3000.00"},
+      {"group": "all", "percent": "5.00", "from_sum": "10000.00"},
+      {"group": "3", "percent": "7.00", "from_sum": "5000.00"}
+    ]
+  }
+  ```
+  - `group` — `all`, `guests` or a customer group number;
+  - `percent` — a string from `"0"` to `"100"`, up to 2 decimals;
+  - `from_sum` — a string, order sum in the site currency including tax, up to 4 decimals. The upper bound is the next threshold of the same group; the last one gets `99999999999`.
+
+  An empty `data`, a repeated `group` + `from_sum` pair (`3000` and `3000.00` are equal) or an invalid value is `400`, the settings stay as they were.
+
+  The names of the setting keys (`incentive_program` or `total_discount_incentive_program`, etc.) are taken from the existing settings. If the site has no `total_discount` settings yet, the response has `success: false`: save the module settings in the admin first.
+- **Response:** `written` — thresholds stored, `deleted` — previous thresholds replaced.
+  ```json
+  {
+    "data": {
+      "written": 3,
+      "deleted": 2,
+      "skipped_products": [],
+      "skipped_customers": []
+    },
+    "success": true,
+    "status_message": "Success",
+    "timestamp": "2026-12-29T12:09:32Z"
+  }
+  ```
+
 ### Categories. Products Hierarchy
 
 #### Update or Create Category

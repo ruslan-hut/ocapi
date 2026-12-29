@@ -15,6 +15,7 @@ import (
 	"ocapi/internal/http-server/handlers/category"
 	"ocapi/internal/http-server/handlers/currency"
 	"ocapi/internal/http-server/handlers/customer"
+	"ocapi/internal/http-server/handlers/discount"
 	"ocapi/internal/http-server/handlers/errors"
 	"ocapi/internal/http-server/handlers/fetch"
 	"ocapi/internal/http-server/handlers/order"
@@ -36,6 +37,7 @@ type Handler interface {
 	authenticate.Authenticate
 	service.Service
 	product.Core
+	discount.Core
 	attribute.Core
 	category.Core
 	order.Core
@@ -82,6 +84,10 @@ func New(conf *config.Config, log *slog.Logger, handler Handler) (*Server, error
 				r.Post("/images", product.SetImages(log, handler))
 				r.Post("/special", product.SaveSpecial(log, handler))
 				r.Post("/special/sync", product.SyncSpecial(log, handler))
+				r.Post("/discount-limit/sync", product.SyncDiscountLimit(log, handler))
+			})
+			v1.Route("/discount", func(r chi.Router) {
+				r.Post("/order/sync", discount.SyncOrder(log, handler))
 			})
 			v1.Route("/attribute", func(r chi.Router) {
 				r.Post("/", attribute.Save(log, handler))

@@ -11,4 +11,5 @@ type Core interface {
 	LoadProductAttributes(products []*entity.ProductAttribute) error
 	LoadProductSpecial(products []*entity.ProductSpecial) error
 	SyncProductSpecials(groups []int64, specials []*entity.SpecialSync) (*entity.SyncResult, error)
+	SyncProductDiscountLimits(limits []*entity.ProductDiscountLimit) (*entity.SyncResult, error)
 }

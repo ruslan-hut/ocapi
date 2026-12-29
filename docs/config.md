@@ -55,13 +55,14 @@ To allow additional columns, add them to `product.custom_fields` in the config f
 ### Startup migrations
 On start, the service prepares the OpenCart schema:
 - adds the `*_uid` columns used to address products, categories, attributes and images;
+- adds `product.discount_limit` `DECIMAL(5,2) NULL DEFAULT NULL` — the maximum discount of a product, `NULL` means no limit;
 - converts `product_special.date_start`/`date_end` from `DATE` to `DATETIME NOT NULL DEFAULT '0000-00-00 00:00:00'` (existing values become midnight);
 - creates the `customer_product_special` table for personal customer prices.
 
 Database sessions use `sql_mode = 'NO_ZERO_IN_DATE,NO_ENGINE_SUBSTITUTION'`, as OpenCart does, so zero dates are accepted.
 
 ### Cache
-After `product/special/sync` the service removes OpenCart file cache entries with product prices (`cache.product.*`, `cache.catproductany.*`, `cache.upstore_productcategorytabs*`, `cache.theme*`) from `cache.path`.
+After `product/special/sync` and `product/discount-limit/sync` the service removes OpenCart file cache entries with product prices (`cache.product.*`, `cache.catproductany.*`, `cache.upstore_productcategorytabs*`, `cache.theme*`) from `cache.path`.
 
 ### Order Payment Data
 OpenCart has no payment columns in `order`. A payment integration may add its own

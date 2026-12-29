@@ -24,6 +24,8 @@ type Repository interface {
 	SyncProductSpecials(groups []int64, specials []*entity.SpecialSync) (*entity.SyncResult, error)
 	SyncCustomerSpecials(specials []*entity.CustomerSpecial) (*entity.SyncResult, error)
 	DeleteCustomerSpecials(customerIds []int64) (int64, error)
+	SyncOrderDiscounts(discounts []*entity.OrderDiscount) (*entity.SyncResult, error)
+	SyncProductDiscountLimits(limits []*entity.ProductDiscountLimit) (*entity.SyncResult, error)
 
 	SaveCategories(categoriesData []*entity.CategoryData) error
 	SaveCategoriesDescription(categoriesDescData []*entity.CategoryDescriptionData) error

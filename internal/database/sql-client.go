@@ -84,6 +84,9 @@ func NewSQLClient(conf *config.Config) (*MySql, error) {
 	if err = sdb.addColumnIfNotExists("product", "product_uid", "VARCHAR(64) NOT NULL"); err != nil {
 		return nil, err
 	}
+	if err = sdb.addColumnIfNotExists("product", "discount_limit", "DECIMAL(5,2) NULL DEFAULT NULL"); err != nil {
+		return nil, err
+	}
 	if err = sdb.addColumnIfNotExists("category", "parent_uid", "VARCHAR(64) NOT NULL"); err != nil {
 		return nil, err
 	}
