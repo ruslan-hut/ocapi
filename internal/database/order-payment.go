@@ -66,7 +66,7 @@ func (s *MySql) ConfigureOrderPayment(conf config.OrderPayment) error {
 		{entity.PaymentFieldTime, conf.TimeField},
 	}
 
-	existing, err := s.orderColumns()
+	existing, err := s.tableColumns("order")
 	if err != nil {
 		return fmt.Errorf("order_payment: read order columns: %w", err)
 	}
@@ -101,13 +101,13 @@ func (s *MySql) PaymentsListEnabled() bool {
 	return s.payment != nil && s.payment.timeColumn != ""
 }
 
-// orderColumns returns the lower-cased column names of the order table in the current
+// tableColumns returns the lower-cased column names of a table in the current
 // database. information_schema is filtered by schema because one server can host several
 // shops with identical table names.
-func (s *MySql) orderColumns() (map[string]bool, error) {
+func (s *MySql) tableColumns(table string) (map[string]bool, error) {
 	rows, err := s.db.Query(
 		`SELECT COLUMN_NAME FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?`,
-		s.prefix+"order")
+		s.prefix+table)
 	if err != nil {
 		return nil, err
 	}

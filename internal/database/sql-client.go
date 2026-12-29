@@ -25,6 +25,7 @@ type MySql struct {
 	customFields map[string]bool // allowed custom field names for products
 	payment      *orderPayment   // nil unless order_payment is configured and valid
 	orderStatus  config.OrderStatus
+	mainCategory bool // product_to_category has the main_category column
 }
 
 // NewSQLClient creates a new MySQL client, establishes the connection, configures the pool,
@@ -106,6 +107,9 @@ func NewSQLClient(conf *config.Config) (*MySql, error) {
 		return nil, err
 	}
 	if err = sdb.createCustomerSpecialTable(); err != nil {
+		return nil, err
+	}
+	if err = sdb.detectMainCategory(); err != nil {
 		return nil, err
 	}
 
@@ -654,40 +658,67 @@ func (s *MySql) updateCustomFields(productId int64, productData *entity.ProductD
 }
 
 // setProductCategories replaces all category associations for a product with the given category UIDs.
+// The first category becomes the main one where the site has the main_category column. Empty UIDs and
+// repeats are skipped; when nothing is left, the current categories are kept.
 func (s *MySql) setProductCategories(productId int64, categories []string) error {
-	if len(categories) == 0 {
-		return nil
-	}
-	query := fmt.Sprintf(`DELETE FROM %sproduct_to_category WHERE product_id=?`, s.prefix)
-	_, err := s.db.Exec(query, productId)
-	if err != nil {
-		return fmt.Errorf("delete: %v", err)
-	}
-
+	var categoryIds []int64
 	for _, categoryUID := range categories {
+		if categoryUID == "" {
+			continue
+		}
 		categoryId, err := s.getCategoryByUID(categoryUID)
 		if err != nil {
 			return fmt.Errorf("category search: %v", err)
 		}
+		if !slices.Contains(categoryIds, categoryId) {
+			categoryIds = append(categoryIds, categoryId)
+		}
+	}
+	if len(categoryIds) == 0 {
+		return nil
+	}
 
-		if err = s.addProductToCategory(productId, categoryId); err != nil {
-			return fmt.Errorf("add to category: %v", err)
+	columns := []string{"product_id", "category_id"}
+	if s.mainCategory {
+		columns = append(columns, "main_category")
+	}
+	rows := make([][]interface{}, len(categoryIds))
+	for i, categoryId := range categoryIds {
+		rows[i] = []interface{}{productId, categoryId}
+		if s.mainCategory {
+			rows[i] = append(rows[i], i == 0)
 		}
 	}
 
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	query := fmt.Sprintf(`DELETE FROM %sproduct_to_category WHERE product_id=?`, s.prefix)
+	if _, err = tx.Exec(query, productId); err != nil {
+		return fmt.Errorf("delete categories: %w", err)
+	}
+	if _, err = s.insertRows(tx, "product_to_category", columns, rows); err != nil {
+		return fmt.Errorf("insert categories: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
 	return nil
 }
 
-// addProductToCategory adds a product to a category with an INSERT statement
-func (s *MySql) addProductToCategory(productId, categoryId int64) error {
-	query := fmt.Sprintf(`INSERT INTO %sproduct_to_category (
-                        product_id,
-                        category_id)
-			VALUES (?, ?)`, s.prefix)
-	_, err := s.db.Exec(query, productId, categoryId)
+// detectMainCategory checks whether product_to_category has the main_category column,
+// which SEO extensions add and stock OpenCart lacks.
+func (s *MySql) detectMainCategory() error {
+	columns, err := s.tableColumns("product_to_category")
 	if err != nil {
-		return fmt.Errorf("insert: %v", err)
+		return fmt.Errorf("read product_to_category columns: %w", err)
 	}
+	s.mainCategory = columns["main_category"]
 	return nil
 }
 

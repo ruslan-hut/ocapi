@@ -187,11 +187,14 @@ On startup, the application automatically adds these columns if they don't exist
 |-------|---|---|-------|
 | `product_id` | x | x | Product reference (composite PK) |
 | `category_id` | | x | Category reference (composite PK) |
+| `main_category` | | x | 1 for the first category of the request, 0 for the rest. Optional: stock OpenCart has no such column, OCAPI does not add it and writes without it |
 
 **DELETE + INSERT (Replace):**
 - When `setProductCategories()` is called during product save
-- All existing category relationships for the product are deleted
-- New relationships are inserted for each category UID
+- Category UIDs are resolved first (unknown ones are created); empty UIDs and repeated categories are skipped, order is kept
+- Existing relationships are deleted and new ones inserted in one transaction: on error the previous set stays (InnoDB only, MyISAM has no rollback)
+- An empty list, or one with only empty UIDs, leaves the categories unchanged
+- The `main_category` column is looked up once at startup
 
 ---
 
