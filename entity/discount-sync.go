@@ -14,6 +14,7 @@ const OrderDiscountMaxSum = "99999999999"
 
 var (
 	discountGroupRe = regexp.MustCompile(`^(all|guests|[1-9][0-9]{0,9})$`)
+	groupNumberRe   = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)
 	discountSumRe   = regexp.MustCompile(`^(0|[1-9][0-9]{0,10})(\.[0-9]{1,4})?$`)
 	percentRe       = regexp.MustCompile(`^(0|[1-9][0-9]{0,2})(\.[0-9]{1,2})?$`)
 
@@ -59,6 +60,48 @@ func (o *OrderDiscountSyncRequest) Bind(_ *http.Request) error {
 			return fmt.Errorf("data[%d]: group %s with from_sum %s is repeated", i, discount.Group, discount.FromSum)
 		}
 		seen[key] = true
+	}
+	return nil
+}
+
+// GroupPrice is a cart sum threshold: carts from FromSum get the prices of the group.
+type GroupPrice struct {
+	Group   string `json:"group" validate:"required"`
+	FromSum string `json:"from_sum" validate:"required"`
+}
+
+// GroupPriceSyncRequest replaces all group price thresholds of the site.
+type GroupPriceSyncRequest struct {
+	Data []*GroupPrice `json:"data" validate:"required,min=1,dive,required"`
+}
+
+// Bind validates the thresholds; any invalid or repeated one rejects the whole request.
+// The thresholds of all groups form one ladder, so a sum may not repeat between groups.
+func (g *GroupPriceSyncRequest) Bind(_ *http.Request) error {
+	if err := validate.Struct(g); err != nil {
+		return err
+	}
+	groups := make(map[string]bool, len(g.Data))
+	sums := make(map[string]bool, len(g.Data))
+	for i, price := range g.Data {
+		if !groupNumberRe.MatchString(price.Group) {
+			return fmt.Errorf("data[%d].group: %q is not a group number", i, price.Group)
+		}
+		if !discountSumRe.MatchString(price.FromSum) || decimal(price.FromSum).Cmp(orderDiscountMaxSum) >= 0 {
+			return fmt.Errorf("data[%d].from_sum: invalid sum %q", i, price.FromSum)
+		}
+		if decimal(price.FromSum).Sign() <= 0 {
+			return fmt.Errorf("data[%d].from_sum: must be greater than 0", i)
+		}
+		if groups[price.Group] {
+			return fmt.Errorf("data[%d]: group %s is repeated", i, price.Group)
+		}
+		groups[price.Group] = true
+		sum := decimal(price.FromSum).RatString()
+		if sums[sum] {
+			return fmt.Errorf("data[%d]: from_sum %s is repeated", i, price.FromSum)
+		}
+		sums[sum] = true
 	}
 	return nil
 }

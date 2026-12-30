@@ -88,6 +88,7 @@ func New(conf *config.Config, log *slog.Logger, handler Handler) (*Server, error
 			})
 			v1.Route("/discount", func(r chi.Router) {
 				r.Post("/order/sync", discount.SyncOrder(log, handler))
+				r.Post("/group-price/sync", discount.SyncGroupPrice(log, handler))
 			})
 			v1.Route("/attribute", func(r chi.Router) {
 				r.Post("/", attribute.Save(log, handler))

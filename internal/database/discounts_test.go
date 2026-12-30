@@ -204,6 +204,92 @@ func TestSyncOrderDiscounts(t *testing.T) {
 	}
 }
 
+func TestGroupPriceValue(t *testing.T) {
+	cases := []struct {
+		name   string
+		prices []*entity.GroupPrice
+		want   string
+	}{
+		{name: "whole sums", prices: []*entity.GroupPrice{{Group: "25", FromSum: "7000"}, {Group: "26", FromSum: "10000"}}, want: `{"25":7000,"26":10000}`},
+		{name: "zero decimals are dropped", prices: []*entity.GroupPrice{{Group: "26", FromSum: "10000.00"}, {Group: "25", FromSum: "7000.0000"}}, want: `{"25":7000,"26":10000}`},
+		{name: "decimals are kept", prices: []*entity.GroupPrice{{Group: "25", FromSum: "7000.50"}, {Group: "26", FromSum: "0.0001"}}, want: `{"25":7000.5,"26":0.0001}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := groupPriceValue(tc.prices)
+			if err != nil {
+				t.Fatalf("value: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSyncGroupPrices(t *testing.T) {
+	const seedSetting = "INSERT INTO octest_setting (store_id, code, `key`, value, serialized) VALUES (0, 'sum_price_tiers', 'sum_price_tiers', "
+	valid := []*entity.GroupPrice{{Group: "26", FromSum: "10000.00"}, {Group: "25", FromSum: "7000.00"}}
+	cases := []struct {
+		name        string
+		seed        []string
+		prices      []*entity.GroupPrice
+		wantDeleted int64
+		wantErr     bool
+	}{
+		{name: "no setting yet", prices: valid},
+		{name: "set is replaced", seed: []string{seedSetting + `'{"3":500,"25":1,"26":2}', 1)`}, prices: valid, wantDeleted: 3},
+		{name: "unreadable value is replaced", seed: []string{seedSetting + `'broken', 0)`}, prices: valid},
+		{
+			name:    "unknown group changes nothing",
+			seed:    []string{seedSetting + `'{"25":1}', 1)`},
+			prices:  []*entity.GroupPrice{{Group: "25", FromSum: "7000"}, {Group: "99", FromSum: "10000"}},
+			wantErr: true,
+		},
+	}
+	for _, engine := range []string{"InnoDB", "MyISAM"} {
+		for _, tc := range cases {
+			t.Run(engine+" "+tc.name, func(t *testing.T) {
+				s := testMySql(t)
+				drop := func() { _, _ = s.db.Exec("DROP TABLE IF EXISTS octest_setting, octest_customer_group") }
+				drop()
+				t.Cleanup(drop)
+				exec(t, s,
+					"CREATE TABLE octest_customer_group (customer_group_id INT NOT NULL PRIMARY KEY)",
+					"INSERT INTO octest_customer_group VALUES (3), (25), (26)",
+					"CREATE TABLE octest_setting (setting_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, store_id INT NOT NULL DEFAULT 0, "+
+						"code VARCHAR(128) NOT NULL, `key` VARCHAR(128) NOT NULL, value TEXT NOT NULL, serialized TINYINT(1) NOT NULL) ENGINE="+engine,
+					"INSERT INTO octest_setting (store_id, code, `key`, value, serialized) VALUES "+
+						`(1, 'sum_price_tiers', 'sum_price_tiers', '{"25":9}', 1), `+
+						`(0, 'total_discount', 'total_discount_value', '["3"]', 1), (0, 'config', 'sum_price_tiers', 'x', 0)`)
+				exec(t, s, tc.seed...)
+				want := discountSettings(t, s)
+				if !tc.wantErr {
+					want["0/sum_price_tiers/sum_price_tiers"] = settingRow{value: `{"25":7000,"26":10000}`, serialized: 1}
+				}
+
+				wantDeleted := tc.wantDeleted
+				for range 2 {
+					result, err := s.SyncGroupPrices(tc.prices)
+					if (err != nil) != tc.wantErr {
+						t.Fatalf("err = %v, want error %v", err, tc.wantErr)
+					}
+					if got := discountSettings(t, s); !reflect.DeepEqual(got, want) {
+						t.Fatalf("settings = %v, want %v", got, want)
+					}
+					if tc.wantErr {
+						continue
+					}
+					if result.Written != 2 || result.Deleted != wantDeleted {
+						t.Fatalf("result = %+v, want written 2 deleted %d", result, wantDeleted)
+					}
+					wantDeleted = 2
+				}
+			})
+		}
+	}
+}
+
 func TestSyncProductDiscountLimits(t *testing.T) {
 	s := testMySql(t)
 	drop := func() { _, _ = s.db.Exec("DROP TABLE IF EXISTS octest_product") }

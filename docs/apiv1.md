@@ -234,6 +234,38 @@ Use the `custom_fields` array to update additional product columns that are not 
   }
   ```
 
+#### Sync Group Price Thresholds
+- **Endpoint:** `/api/v1/discount/group-price/sync`
+- **Method:** `POST`
+- **Description:** Full replacement of the cart sum thresholds from which customers get customer group prices. The set is stored as one site setting (`setting`, `store_id = 0`, `code` and `key` are `sum_price_tiers`, `serialized = 1`) with a JSON object "group number: sum", e.g. `{"25":7000,"26":10000}`; all other settings are kept. The thresholds are one common ladder: a customer of any listed group gets the prices of the group with the highest threshold not above the cart sum at retail prices, and retail prices below the first threshold.
+- **Request Body:**
+  ```json
+  {
+    "data": [
+      {"group": "25", "from_sum": "7000.00"},
+      {"group": "26", "from_sum": "10000.00"}
+    ]
+  }
+  ```
+  - `group` — a string, customer group number;
+  - `from_sum` — a string, cart sum at retail prices in the site currency, greater than 0, up to 4 decimals.
+
+  An empty `data`, a repeated `group`, a repeated `from_sum` (`7000` and `7000.00` are equal) or an invalid value is `400`. If a group does not exist in `customer_group`, the response has `success: false`. In both cases the setting stays as it was.
+- **Response:** `written` — thresholds stored, `deleted` — previous thresholds replaced.
+  ```json
+  {
+    "data": {
+      "written": 2,
+      "deleted": 2,
+      "skipped_products": [],
+      "skipped_customers": []
+    },
+    "success": true,
+    "status_message": "Success",
+    "timestamp": "2026-12-30T12:09:32Z"
+  }
+  ```
+
 ### Categories. Products Hierarchy
 
 #### Update or Create Category

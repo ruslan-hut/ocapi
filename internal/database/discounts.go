@@ -15,6 +15,8 @@ const (
 	discountSettingCode  = "total_discount"
 	discountProgramOrder = "summ_current_order"
 	discountTypePercent  = "precent" // spelled this way by the site module
+
+	groupPriceSetting = "sum_price_tiers" // both code and key of the setting
 )
 
 // discountColumns are the parallel arrays of the total_discount settings; an index is one rule.
@@ -31,7 +33,7 @@ func (s *MySql) SyncOrderDiscounts(discounts []*entity.OrderDiscount) (*entity.S
 		_ = tx.Rollback()
 	}()
 
-	settings, err := s.lockDiscountSettings(tx)
+	settings, err := s.lockSettings(tx, discountSettingCode)
 	if err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
@@ -87,9 +89,9 @@ func (s *MySql) SyncOrderDiscounts(discounts []*entity.OrderDiscount) (*entity.S
 	return result, nil
 }
 
-func (s *MySql) lockDiscountSettings(tx *sql.Tx) (map[string]string, error) {
+func (s *MySql) lockSettings(tx *sql.Tx, code string) (map[string]string, error) {
 	rows, err := tx.Query(fmt.Sprintf(
-		"SELECT `key`, `value` FROM `%ssetting` WHERE `store_id` = 0 AND `code` = ? FOR UPDATE", s.prefix), discountSettingCode)
+		"SELECT `key`, `value` FROM `%ssetting` WHERE `store_id` = 0 AND `code` = ? FOR UPDATE", s.prefix), code)
 	if err != nil {
 		return nil, err
 	}
@@ -238,6 +240,80 @@ func rawString(raw json.RawMessage) string {
 		return ""
 	}
 	return value
+}
+
+// SyncGroupPrices replaces the cart sum thresholds of customer group prices, stored as one
+// setting. An unknown customer group rejects the whole set.
+func (s *MySql) SyncGroupPrices(prices []*entity.GroupPrice) (*entity.SyncResult, error) {
+	groups, err := s.customerGroups()
+	if err != nil {
+		return nil, fmt.Errorf("read customer groups: %w", err)
+	}
+	for _, price := range prices {
+		id, err := strconv.Atoi(price.Group)
+		if err != nil || !groups[id] {
+			return nil, fmt.Errorf("customer group %s not found", price.Group)
+		}
+	}
+	value, err := groupPriceValue(prices)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	settings, err := s.lockSettings(tx, groupPriceSetting)
+	if err != nil {
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+
+	// the table may be MyISAM, where the lock above does nothing: the check for a missing row
+	// is part of the insert, so parallel requests do not create duplicates
+	query := fmt.Sprintf("INSERT INTO `%ssetting` (`store_id`, `code`, `key`, `value`, `serialized`) "+
+		"SELECT 0, ?, ?, ?, 1 FROM DUAL WHERE NOT EXISTS "+
+		"(SELECT 1 FROM `%ssetting` WHERE `store_id` = 0 AND `code` = ? AND `key` = ?)", s.prefix, s.prefix)
+	if _, err = tx.Exec(query, groupPriceSetting, groupPriceSetting, value, groupPriceSetting, groupPriceSetting); err != nil {
+		return nil, fmt.Errorf("insert setting: %w", err)
+	}
+	query = fmt.Sprintf("UPDATE `%ssetting` SET `value` = ?, `serialized` = 1 "+
+		"WHERE `store_id` = 0 AND `code` = ? AND `key` = ?", s.prefix)
+	if _, err = tx.Exec(query, value, groupPriceSetting, groupPriceSetting); err != nil {
+		return nil, fmt.Errorf("update setting: %w", err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	result := entity.NewSyncResult()
+	result.Written = int64(len(prices))
+	var previous map[string]json.RawMessage
+	if json.Unmarshal([]byte(settings[groupPriceSetting]), &previous) == nil {
+		result.Deleted = int64(len(previous))
+	}
+	return result, nil
+}
+
+// groupPriceValue builds the setting value: a JSON object "group number: sum".
+func groupPriceValue(prices []*entity.GroupPrice) (string, error) {
+	tiers := make(map[string]json.Number, len(prices))
+	for _, price := range prices {
+		sum := price.FromSum
+		if strings.Contains(sum, ".") {
+			sum = strings.TrimRight(strings.TrimRight(sum, "0"), ".")
+		}
+		tiers[price.Group] = json.Number(sum)
+	}
+	b, err := json.Marshal(tiers)
+	if err != nil {
+		return "", fmt.Errorf("encode %s: %w", groupPriceSetting, err)
+	}
+	return string(b), nil
 }
 
 // SyncProductDiscountLimits sets discount limits of the listed products; other products are
